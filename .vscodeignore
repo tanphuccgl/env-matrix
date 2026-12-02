@@ -1,0 +1,11 @@
+.private/**
+reports/**
+tools/**
+fixtures/**
+**/*.test.js
+test-host.js
+.git/**
+.gitignore
+package-lock.json
+node_modules/**
+assets/icon.svg

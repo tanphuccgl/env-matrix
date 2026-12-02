@@ -1,0 +1,6 @@
+{
+  "API_URL": { "required": true, "type": "url" },
+  "PORT": { "required": true, "type": "integer" },
+  "FEATURE_ENABLED": { "type": "boolean" },
+  "APP_MODE": { "enum": ["development", "staging", "production"] }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "env-matrix",
+  "displayName": ".env Environment Checker — Env Matrix",
+  "description": "Compare dotenv files without exposing values. Optional Pro multi-environment contract checks and release reports.",
+  "version": "1.0.0",
+  "publisher": "phuc-apps",
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Linters", "Testing", "Other"],
+  "keywords": ["dotenv", "env", "environment variables", "configuration", "secrets", "release", "devops", "validation"],
+  "main": "./extension.js",
+  "icon": "assets/icon.png",
+  "license": "SEE LICENSE IN LICENSE",
+  "contributes": {
+    "commands": [
+      { "command": "envMatrix.compare", "title": "Env Matrix: Compare Two .env Files" },
+      { "command": "envMatrix.demo", "title": "Env Matrix: Open Safe Demo" },
+      { "command": "envMatrix.proScan", "title": "Env Matrix Pro: Scan Workspace Environments" },
+      { "command": "envMatrix.reportJson", "title": "Env Matrix Pro: Open JSON Release Report" },
+      { "command": "envMatrix.blankExample", "title": "Env Matrix Pro: Create Blank .env.example" },
+      { "command": "envMatrix.saveContract", "title": "Env Matrix Pro: Save Contract Preset" },
+      { "command": "envMatrix.useContract", "title": "Env Matrix Pro: Use Contract Preset" },
+      { "command": "envMatrix.plans", "title": "Env Matrix: View Pro Plans" },
+      { "command": "envMatrix.activatePro", "title": "Env Matrix: Activate Pro License" },
+      { "command": "envMatrix.deactivatePro", "title": "Env Matrix: Deactivate Pro License" }
+    ],
+    "menus": { "explorer/context": [{ "command": "envMatrix.compare", "group": "navigation@20" }] },
+    "configuration": {
+      "title": "Env Matrix",
+      "properties": {
+        "envMatrix.contract": {
+          "type": "object",
+          "default": {},
+          "description": "Pro contract rules keyed by variable name. Rules support required, type (string, boolean, integer, number, url), and enum. Values and secrets are never stored here."
+        },
+        "envMatrix.include": {
+          "type": "string",
+          "default": "**/{.env,.env.*,*.env}",
+          "description": "Pro workspace scan glob. Files under node_modules and .git are excluded; at most 50 files and 2 MB per file."
+        }
+      }
+    }
+  },
+  "capabilities": { "untrustedWorkspaces": { "supported": false, "description": "Workspace scans read selected local dotenv files." }, "virtualWorkspaces": false },
+  "scripts": { "test": "node --test core.test.js license.test.js", "package": "npx @vscode/vsce package --no-dependencies" },
+  "devDependencies": { "@vscode/vsce": "3.6.2" },
+  "repository": { "type": "git", "url": "https://github.com/tanphuccgl/env-matrix.git" },
+  "bugs": { "url": "https://github.com/tanphuccgl/env-matrix/issues" },
+  "homepage": "https://github.com/tanphuccgl/env-matrix#readme"
+}

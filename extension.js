@@ -1,0 +1,53 @@
+"use strict";
+const vscode = require("vscode"), path = require("node:path"), fs = require("node:fs/promises");
+const { parseEnv, compareEnvs, analyzeMatrix, markdownReport, blankExample, validateContract, safeName, MAX_BYTES } = require("./core.js");
+const { License } = require("./license.js"), billing = require("./billing-config.json");
+
+function activate(context) {
+  const license = new License(context), diagnostics = vscode.languages.createDiagnosticCollection("envMatrix");
+  context.subscriptions.push(diagnostics); let lastMatrix = null;
+  const pickFile = async title => (await vscode.window.showOpenDialog({ title, canSelectMany:false, openLabel:"Use this file" }))?.[0];
+  async function read(uri, verifiedRealPath = null) {
+    if (verifiedRealPath) {
+      const st=await fs.stat(verifiedRealPath);if(st.size>MAX_BYTES)throw Error("Each dotenv file must be at most 2 MB.");
+      return {uri,name:path.basename(uri.fsPath),text:await fs.readFile(verifiedRealPath,"utf8")};
+    }
+    const st = await vscode.workspace.fs.stat(uri); if (st.size > MAX_BYTES) throw Error("Each dotenv file must be at most 2 MB.");
+    const bytes = await vscode.workspace.fs.readFile(uri); return { uri, name:path.basename(uri.fsPath || uri.path), text:Buffer.from(bytes).toString("utf8") };
+  }
+  const openText = async (language, content, beside=true) => { const doc=await vscode.workspace.openTextDocument({language,content}); await vscode.window.showTextDocument(doc,{preview:false,viewColumn:beside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active}); return doc; };
+  async function plans() {
+    const pick=await vscode.window.showQuickPick([{label:"$1.99 / week",description:"Auto-renews until canceled",plan:"week"},{label:"$9.99 / year",description:"Auto-renews until canceled",plan:"year"},{label:"$19.99 lifetime",description:"One-time purchase",plan:"lifetime"},{label:"Activate an existing license",plan:"activate"}],{title:"Env Matrix Pro: multi-environment contracts, safe reports and blank examples",placeHolder:"USD; tax may apply. Up to 3 installations. No free trial. Purchases handled by Polar."});
+    if (!pick) return; if (pick.plan==="activate") return activatePro(); await vscode.env.openExternal(vscode.Uri.parse(billing.plans[pick.plan].url));
+  }
+  async function requirePro() { if(await license.isPro())return true; const x=await vscode.window.showInformationMessage("This feature needs Env Matrix Pro. Comparing two dotenv files remains free.","View plans","Activate license"); if(x==="View plans")await plans(); else if(x==="Activate license")await activatePro(); return false; }
+  async function activatePro() {
+    const consent=await vscode.window.showWarningMessage("Activate optional Pro? Your license key, activation ID and a random installation label will be sent to api.polar.sh. Dotenv filenames, keys and values are never sent. The key is stored in VS Code SecretStorage; successful validation is cached up to 12 hours.",{modal:true},"Agree and activate");
+    if(consent!=="Agree and activate")return; const key=await vscode.window.showInputBox({title:"Env Matrix Pro license",prompt:"Paste your Polar license key. Each key supports up to 3 installations.",password:true,ignoreFocusOut:true,validateInput:v=>v.trim().length<6?"Enter a license key":undefined}); if(!key)return;
+    await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Activating Env Matrix Pro"},()=>license.activate(key.trim())); vscode.window.showInformationMessage("Env Matrix Pro activated.");
+  }
+  async function showComparison(a,b) {
+    const r=compareEnvs(a.parsed,b.parsed), lines=["# Env Matrix comparison","","Values are never included. Filenames and variable names can still be sensitive.","",`Reference: **${r.reference}**  \\`,`Target: **${r.target}**`,""];
+    for(const [label,key] of [["Missing in target","missing"],["Extra in target","extra"],["Empty in target","empty"],["Duplicate in target","duplicate"]]){lines.push(`## ${label} (${r[key].length})`,""); lines.push(...(r[key].length?r[key].map(x=>`- \`${x.key}\`${x.line?` — line ${x.line}`:""}`):["None."]),"");}
+    if(r.parseIssues.length){lines.push("## Parse issues","");for(const x of r.parseIssues)lines.push(`- ${x.file}:${x.line} — ${x.message}`);}
+    await openText("markdown",lines.join("\n")); return r;
+  }
+  async function compare() { const aUri=await pickFile("Select the reference dotenv file"); if(!aUri)return; const bUri=await pickFile("Select the target dotenv file"); if(!bUri)return; const [a,b]=await Promise.all([read(aUri),read(bUri)]); a.parsed=parseEnv(a.text,a.name);b.parsed=parseEnv(b.text,b.name);const r=await showComparison(a,b), lines=b.text.split(/\r?\n/), ds=[];for(const x of [...r.extra,...r.empty,...r.duplicate])if(x.line)ds.push(new vscode.Diagnostic(new vscode.Range(x.line-1,0,x.line-1,Math.max(1,(lines[x.line-1]||"").indexOf("="))),`${r.empty.includes(x)?"Empty":r.duplicate.includes(x)?"Duplicate":"Extra"} variable ${x.key}`,vscode.DiagnosticSeverity.Warning));diagnostics.set(bUri,ds);vscode.window.showInformationMessage(`Env Matrix: ${r.missing.length} missing, ${r.extra.length} extra, ${r.empty.length} empty, ${r.duplicate.length} duplicate. Target findings are clickable in Problems.`);return r; }
+  async function demo() { const a={name:".env.development",parsed:parseEnv("API_URL=https://dev.example.test\nPORT=3000\nFEATURE_ENABLED=true\nSHARED_TOKEN=example-only\n", ".env.development")},b={name:".env.production",parsed:parseEnv("API_URL=https://api.example.test\nPORT=\nFEATURE_ENABLED=true\nREGION=ap-southeast-1\n", ".env.production")};return showComparison(a,b); }
+  async function workspaceFiles() {
+    const include=vscode.workspace.getConfiguration("envMatrix").get("include","**/{.env,.env.*,*.env}"), uris=await vscode.workspace.findFiles(include,"**/{node_modules,.git}/**",51);
+    if(uris.length<2)throw Error("At least two matching dotenv files are needed."); if(uris.length>50)throw Error("More than 50 matching files found. Narrow Env Matrix: Include before scanning.");
+    const folders=vscode.workspace.workspaceFolders||[], roots=await Promise.all(folders.map(async w=>({folder:w,real:await fs.realpath(w.uri.fsPath)}))),out=[];
+    for(const uri of uris){let real;try{real=await fs.realpath(uri.fsPath);}catch{throw Error("Could not resolve a matching file safely.");}if(!roots.some(w=>real===w.real||real.startsWith(w.real+path.sep)))throw Error("A matching file resolves outside the open workspace.");const f=await read(uri,real);f.name=vscode.workspace.asRelativePath(uri,true);f.parsed=parseEnv(f.text,f.name);out.push(f);}return out;
+  }
+  function applyDiagnostics(files,result){diagnostics.clear();for(const f of files){const ds=result.issues.filter(x=>x.file===safeName(f.name)&&x.line).map(x=>new vscode.Diagnostic(new vscode.Range(x.line-1,0,x.line-1,Math.max(1,(f.text.split(/\r?\n/)[x.line-1]||"").indexOf("="))),`${x.code}${x.key?` for ${x.key}`:""}`,x.severity==="warning"?vscode.DiagnosticSeverity.Warning:vscode.DiagnosticSeverity.Error));diagnostics.set(f.uri,ds);}}
+  async function proScan(){if(!(await requirePro()))return;const files=await workspaceFiles(),contract=validateContract(vscode.workspace.getConfiguration("envMatrix").get("contract",{}));lastMatrix=analyzeMatrix(files,contract);applyDiagnostics(files,lastMatrix);let report=markdownReport(lastMatrix),links=[];for(const x of lastMatrix.issues){if(!x.line)continue;const f=files.find(f=>safeName(f.name)===x.file);if(!f)continue;const label=`${x.file}:${x.line}`;const url=f.uri.with({fragment:"L"+x.line}).toString();links.push(`- [${label}](${url}) — ${x.code}${x.key?` for \`${x.key}\``:""}`);}if(links.length)report+="\n## Source links\n\nThese links contain local file paths and are intended for use inside this workspace.\n\n"+[...new Set(links)].join("\n")+"\n";await openText("markdown",report);vscode.window.showInformationMessage(`Env Matrix Pro: ${files.length} files, ${lastMatrix.issues.length} finding(s). Values stayed local and were omitted from the report.`);return {files:files.length,issues:lastMatrix.issues.length};}
+  async function reportJson(){if(!(await requirePro()))return;if(!lastMatrix)throw Error("Run Scan Workspace Environments first.");return openText("json",JSON.stringify(lastMatrix,null,2)+"\n");}
+  async function blankExampleCommand(){if(!(await requirePro()))return;const uri=await pickFile("Select a dotenv file whose key names should form the blank example");if(!uri)return;const f=await read(uri),doc=await openText("dotenv",blankExample(parseEnv(f.text,f.name)));vscode.window.showInformationMessage("Opened a new untitled blank example. No values were copied; the source file was unchanged.");return doc.uri.toString();}
+  async function saveContract(){if(!(await requirePro()))return;const contract=validateContract(vscode.workspace.getConfiguration("envMatrix").get("contract",{})),name=await vscode.window.showInputBox({title:"Save current contract rules",prompt:"Only key names and validation rules are stored; never dotenv values.",validateInput:v=>!v.trim()||v.length>60?"Use 1–60 characters":undefined});if(!name)return;const presets=context.globalState.get("envMatrix.contractPresets",[]),next=presets.filter(x=>x.name!==name.trim());if(next.length>=10)throw Error("Ten presets already saved. Reuse a name to replace one.");next.push({name:name.trim(),contract});await context.globalState.update("envMatrix.contractPresets",next);vscode.window.showInformationMessage("Contract preset saved locally without values.");}
+  async function useContract(){if(!(await requirePro()))return;const presets=context.globalState.get("envMatrix.contractPresets",[]);if(!presets.length)throw Error("Save a contract preset first.");const p=await vscode.window.showQuickPick(presets.map(x=>({label:x.name,preset:x})),{title:"Apply a saved Env Matrix contract"});if(!p)return;await vscode.workspace.getConfiguration("envMatrix").update("contract",p.preset.contract,vscode.ConfigurationTarget.Workspace);vscode.window.showInformationMessage("Contract preset applied to workspace settings.");}
+  const commands={compare,demo,proScan,reportJson,blankExample:blankExampleCommand,saveContract,useContract,plans,activatePro,deactivatePro:async()=>{await license.deactivate();vscode.window.showInformationMessage("Env Matrix license deactivated and removed from this installation.");}};
+  for(const [name,fn] of Object.entries(commands))context.subscriptions.push(vscode.commands.registerCommand("envMatrix."+name,async()=>{try{return await fn();}catch(e){vscode.window.showErrorMessage("Env Matrix: "+e.message);return {error:e.message};}}));
+  return {version:"1.0.0"};
+}
+module.exports={activate};

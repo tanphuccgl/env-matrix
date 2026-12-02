@@ -1,0 +1,5 @@
+node_modules/
+.private/
+reports/
+*.vsix
+.DS_Store
