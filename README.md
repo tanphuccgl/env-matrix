@@ -2,6 +2,8 @@
 
 Compare environment contracts before a release without copying secret values into a report. Env Matrix reads only files you explicitly select or a bounded set of matching files in the open workspace. It does not run dotenv files, expand variables, modify source files, upload configs, or collect analytics.
 
+![Env Matrix release report in VS Code](assets/workspace.png)
+
 ## Free
 
 - **Env Matrix: Compare Two .env Files** — choose a reference and target, then see missing, extra, empty, duplicate, and parse findings.

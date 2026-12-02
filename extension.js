@@ -15,7 +15,7 @@ function activate(context) {
     const st = await vscode.workspace.fs.stat(uri); if (st.size > MAX_BYTES) throw Error("Each dotenv file must be at most 2 MB.");
     const bytes = await vscode.workspace.fs.readFile(uri); return { uri, name:path.basename(uri.fsPath || uri.path), text:Buffer.from(bytes).toString("utf8") };
   }
-  const openText = async (language, content, beside=true) => { const doc=await vscode.workspace.openTextDocument({language,content}); await vscode.window.showTextDocument(doc,{preview:false,viewColumn:beside?vscode.ViewColumn.Beside:vscode.ViewColumn.Active}); return doc; };
+  const openText = async (language, content) => { const doc=await vscode.workspace.openTextDocument({language,content}); await vscode.window.showTextDocument(doc,{preview:false,viewColumn:vscode.ViewColumn.Active}); return doc; };
   async function plans() {
     const pick=await vscode.window.showQuickPick([{label:"$1.99 / week",description:"Auto-renews until canceled",plan:"week"},{label:"$9.99 / year",description:"Auto-renews until canceled",plan:"year"},{label:"$19.99 lifetime",description:"One-time purchase",plan:"lifetime"},{label:"Activate an existing license",plan:"activate"}],{title:"Env Matrix Pro: multi-environment contracts, safe reports and blank examples",placeHolder:"USD; tax may apply. Up to 3 installations. No free trial. Purchases handled by Polar."});
     if (!pick) return; if (pick.plan==="activate") return activatePro(); await vscode.env.openExternal(vscode.Uri.parse(billing.plans[pick.plan].url));
